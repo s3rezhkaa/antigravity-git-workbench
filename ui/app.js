@@ -49,6 +49,7 @@ const state = {
     worktrees: [],
     recentRepos: [],
     repoGroups: [],
+    quickActions: { toolbar: [], postCommit: [], postMerge: [] },
     counts: { staged: 0, unstaged: 0, untracked: 0, additions: 0, deletions: 0 },
     stagedFiles: [],
     unstagedFiles: [],
@@ -220,6 +221,99 @@ function setBanner(kind, message, autoHideMs = 0) {
   }
 }
 
+function interpolateQuickActionMessage(template, vars = {}) {
+  return String(template || "")
+    .replace(/\{\{shortHash\}\}/g, vars.shortHash || "")
+    .replace(/\{\{summary\}\}/g, vars.summary || "")
+    .replace(/\{\{branch\}\}/g, vars.branch || "")
+    .replace(/\{\{prNumber\}\}/g, vars.prNumber !== undefined ? String(vars.prNumber) : "");
+}
+
+async function sendCommitFollowUp(text) {
+  try {
+    await app.sendMessage({
+      role: "user",
+      content: [{ type: "text", text }],
+    });
+    state.lastCommit = null;
+    updateCommitControls();
+  } catch (error) {
+    setBanner("error", error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function triggerQuickAction(buttonEl, messageText) {
+  const originalText = buttonEl.textContent;
+  buttonEl.disabled = true;
+  try {
+    await app.sendMessage({
+      role: "user",
+      content: [{ type: "text", text: messageText }],
+    });
+    buttonEl.textContent = "Sent ✓";
+    setTimeout(() => {
+      buttonEl.textContent = originalText;
+      buttonEl.disabled = false;
+    }, 1500);
+  } catch (error) {
+    buttonEl.disabled = false;
+    setBanner("error", error instanceof Error ? error.message : String(error));
+  }
+}
+
+function renderQuickActions() {
+  const canMessage = Boolean(app.getHostCapabilities()?.message);
+  const qa = state.git.quickActions || { toolbar: [], postCommit: [], postMerge: [] };
+  const toolbarItems = canMessage ? qa.toolbar || [] : [];
+  const bar = document.getElementById("quick-actions-bar");
+  const divider = document.getElementById("qa-divider");
+  const host = document.getElementById("qa-custom-buttons");
+
+  if (bar) {
+    bar.classList.toggle("has-custom-actions", toolbarItems.length > 0);
+  }
+  if (divider) {
+    divider.style.display = toolbarItems.length > 0 ? "inline-block" : "none";
+  }
+  if (host) {
+    host.textContent = "";
+    for (const item of toolbarItems) {
+      const btn = el("button", "btn btn-qa", item.label);
+      btn.type = "button";
+      if (item.title) btn.title = item.title;
+      btn.addEventListener("click", (ev) => {
+        const msg = interpolateQuickActionMessage(item.message, {
+          branch: state.git.branch || "",
+        });
+        triggerQuickAction(ev.currentTarget, msg);
+      });
+      host.appendChild(btn);
+    }
+  }
+
+  const postCommitHost = document.getElementById("post-commit-custom");
+  if (postCommitHost) {
+    postCommitHost.textContent = "";
+    if (canMessage && state.lastCommit) {
+      for (const item of qa.postCommit || []) {
+        const btn = el("button", "btn btn-gate", item.label);
+        btn.type = "button";
+        if (item.title) btn.title = item.title;
+        btn.addEventListener("click", async () => {
+          if (!state.lastCommit) return;
+          const msg = interpolateQuickActionMessage(item.message, {
+            shortHash: state.lastCommit.shortHash || "",
+            summary: state.lastCommit.summary || "",
+            branch: state.git.branch || "",
+          });
+          await sendCommitFollowUp(msg);
+        });
+        postCommitHost.appendChild(btn);
+      }
+    }
+  }
+}
+
 function updateCommitControls() {
   const input = document.getElementById("commit-message");
   const btn = document.getElementById("btn-commit");
@@ -232,6 +326,7 @@ function updateCommitControls() {
   const postActions = document.getElementById("post-commit-actions");
   const canMessage = Boolean(app.getHostCapabilities()?.message);
   postActions.style.display = state.lastCommit && canMessage ? "flex" : "none";
+  renderQuickActions();
 }
 
 const cardCache = new Map();
@@ -1723,6 +1818,7 @@ function renderEditor() {
 }
 
 function render() {
+  renderQuickActions();
   renderRepoSelector();
   renderHeader();
   renderSidebar();
@@ -2520,6 +2616,22 @@ function renderPullRequests() {
       mergeBar.appendChild(delBranchBtn);
     } else {
       mergeBar.appendChild(el("span", "summary-text", `Branch "${pr.headRefName}" deleted.`));
+    }
+    const postMergeItems = state.git.quickActions?.postMerge || [];
+    if (app.getHostCapabilities()?.message && postMergeItems.length > 0) {
+      for (const item of postMergeItems) {
+        const customBtn = el("button", "btn", item.label);
+        customBtn.type = "button";
+        if (item.title) customBtn.title = item.title;
+        customBtn.addEventListener("click", (ev) => {
+          const msg = interpolateQuickActionMessage(item.message, {
+            prNumber: pr.number,
+            branch: pr.headRefName || "",
+          });
+          triggerQuickAction(ev.currentTarget, msg);
+        });
+        mergeBar.appendChild(customBtn);
+      }
     }
   }
   actionBody.appendChild(mergeBar);
@@ -3633,19 +3745,6 @@ function bindEvents() {
       applyNewGitState(res.state);
     }
   });
-
-  async function sendCommitFollowUp(text) {
-    try {
-      await app.sendMessage({
-        role: "user",
-        content: [{ type: "text", text }],
-      });
-      state.lastCommit = null;
-      updateCommitControls();
-    } catch (error) {
-      setBanner("error", error instanceof Error ? error.message : String(error));
-    }
-  }
 
   document.getElementById("btn-qa-reload").addEventListener("click", async (ev) => {
     const btn = ev.currentTarget;

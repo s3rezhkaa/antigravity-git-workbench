@@ -5,6 +5,7 @@ import path from "node:path";
 
 const MAX_RECENT_REPOS = 15;
 const MAX_WORKTREE_PARENTS = 50;
+const MAX_QUICK_ACTIONS = 12;
 const MAX_PREVIEW_BYTES = 256 * 1024;
 const MAX_IMAGE_DIFF_BYTES = 5 * 1024 * 1024;
 
@@ -201,6 +202,39 @@ function saveWorktreeParent(dataDir, worktreePath, mainRepoPath) {
     delete map[oldest];
   }
   fs.writeFileSync(getWorktreeParentsFilePath(dataDir), JSON.stringify(map, null, 2), "utf8");
+}
+
+function normalizeQuickActionList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const items = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const label = typeof item.label === "string" ? item.label.trim() : "";
+    const message = typeof item.message === "string" ? item.message.trim() : "";
+    if (!label || !message) continue;
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    items.push({ label, message, title });
+    if (items.length >= MAX_QUICK_ACTIONS) break;
+  }
+  return items;
+}
+
+export function loadQuickActions(dataDir) {
+  const empty = { toolbar: [], postCommit: [], postMerge: [] };
+  if (!dataDir) return empty;
+  const filePath = path.join(dataDir, "quick-actions.json");
+  if (!fs.existsSync(filePath)) return empty;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return empty;
+    return {
+      toolbar: normalizeQuickActionList(parsed.toolbar),
+      postCommit: normalizeQuickActionList(parsed.postCommit),
+      postMerge: normalizeQuickActionList(parsed.postMerge),
+    };
+  } catch {
+    return empty;
+  }
 }
 
 export function loadRecentRepos(dataDir) {
@@ -813,6 +847,7 @@ export function loadGitState(repoPath, dataDir) {
       worktrees: [],
       recentRepos: loadRecentRepos(dataDir),
       repoGroups: [],
+      quickActions: loadQuickActions(dataDir),
       counts: { staged: 0, unstaged: 0, untracked: 0, additions: 0, deletions: 0 },
       stagedFiles: [],
       unstagedFiles: [],
@@ -957,6 +992,7 @@ export function loadGitState(repoPath, dataDir) {
     worktrees,
     recentRepos,
     repoGroups,
+    quickActions: loadQuickActions(dataDir),
     counts: {
       staged: stagedFiles.length,
       unstaged: unstagedFiles.length,

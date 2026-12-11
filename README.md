@@ -51,6 +51,26 @@ An interactive, GitHub-styled MCP App plugin for **Antigravity** to review diffs
 
 > **macOS / GUI PATH note:** If Antigravity launches MCP servers without Homebrew's `bin` directory on `PATH` and `node` fails to start, set `"command": "/opt/homebrew/bin/node"` (or the output of `which node`) in `mcp_config.json`.
 
+## Custom Quick Actions (Optional)
+
+You can add your own chat-shortcut buttons to the top bar, post-commit box, and merged-PR panel without modifying the repository by creating `quick-actions.json` inside your plugin data directory (for example `~/.gemini/antigravity/plugin_data/git-workbench/quick-actions.json`):
+
+```json
+{
+  "toolbar": [
+    { "label": "Review", "message": "Please review the current changes.", "title": "Ask agent to review changes" }
+  ],
+  "postCommit": [
+    { "label": "Run CI check", "message": "Committed {{shortHash}} ({{summary}}). Please run tests." }
+  ],
+  "postMerge": [
+    { "label": "Clean up branch", "message": "PR #{{prNumber}} ({{branch}}) is merged. Please clean up local branches." }
+  ]
+}
+```
+
+Supported placeholders: `{{shortHash}}`, `{{summary}}`, `{{branch}}`, and `{{prNumber}}`.
+
 ## Development & Tests
 
 ```bash
