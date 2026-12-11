@@ -96,6 +96,8 @@ const state = {
     selectedNumber: null,
     detail: null,
     detailLoading: false,
+    mergingPrNumber: null,
+    deletingBranchPrNumber: null,
     threadFilter: "unresolved",
     statusMsg: "",
     statusKind: "",
@@ -2573,8 +2575,10 @@ function renderPullRequests() {
   const actionBody = el("div", "gh-card-body");
   const mergeBar = el("div", "merge-bar");
   if (!pr.merged && pr.state === "OPEN") {
+    const isMerging = state.prs.mergingPrNumber === pr.number;
     const methodSel = document.createElement("select");
     methodSel.className = "merge-select";
+    methodSel.disabled = isMerging;
     for (const [val, label] of [
       ["merge", "Create a merge commit"],
       ["squash", "Squash and merge"],
@@ -2585,9 +2589,15 @@ function renderPullRequests() {
       opt.textContent = label;
       methodSel.appendChild(opt);
     }
-    const mergeBtn = el("button", "btn btn-commit-inline", "Merge pull request");
+    const mergeBtn = el("button", "btn btn-commit-inline");
     mergeBtn.type = "button";
-    mergeBtn.disabled = pr.isDraft || pr.mergeable === "CONFLICTING";
+    mergeBtn.disabled = isMerging || pr.isDraft || pr.mergeable === "CONFLICTING";
+    if (isMerging) {
+      mergeBtn.appendChild(el("span", "btn-spinner"));
+      mergeBtn.appendChild(document.createTextNode("Merging..."));
+    } else {
+      mergeBtn.textContent = "Merge pull request";
+    }
     mergeBtn.addEventListener("click", () => {
       const method = methodSel.value;
       openConfirmModal({
@@ -2596,6 +2606,9 @@ function renderPullRequests() {
         confirmLabel: "Merge",
         confirmDanger: false,
         onConfirm: async () => {
+          state.prs.mergingPrNumber = pr.number;
+          state.prs.statusMsg = "";
+          renderPullRequests();
           try {
             await callAppTool("gh_merge_pr", {
               repoPath: state.git.repoRoot,
@@ -2604,8 +2617,10 @@ function renderPullRequests() {
             });
             state.prs.statusKind = "success";
             state.prs.statusMsg = `Merged PR #${pr.number} (${method}).`;
+            state.prs.mergingPrNumber = null;
             await loadPullRequests(true);
           } catch (error) {
+            state.prs.mergingPrNumber = null;
             state.prs.statusKind = "error";
             state.prs.statusMsg = error instanceof Error ? error.message : String(error);
             renderPullRequests();
@@ -2626,8 +2641,16 @@ function renderPullRequests() {
     mergeBar.appendChild(mergeBtn);
   } else if (pr.merged) {
     if (pr.headRefExists) {
-      const delBranchBtn = el("button", "btn btn-danger", `Delete branch (${pr.headRefName})`);
+      const isDeletingBranch = state.prs.deletingBranchPrNumber === pr.number;
+      const delBranchBtn = el("button", "btn btn-danger");
       delBranchBtn.type = "button";
+      delBranchBtn.disabled = isDeletingBranch;
+      if (isDeletingBranch) {
+        delBranchBtn.appendChild(el("span", "btn-spinner"));
+        delBranchBtn.appendChild(document.createTextNode("Deleting branch..."));
+      } else {
+        delBranchBtn.textContent = `Delete branch (${pr.headRefName})`;
+      }
       delBranchBtn.addEventListener("click", () => {
         openConfirmModal({
           title: "Delete remote branch?",
@@ -2635,6 +2658,9 @@ function renderPullRequests() {
           confirmLabel: "Delete branch",
           confirmDanger: true,
           onConfirm: async () => {
+            state.prs.deletingBranchPrNumber = pr.number;
+            state.prs.statusMsg = "";
+            renderPullRequests();
             try {
               await callAppTool("gh_delete_remote_branch", {
                 repoPath: state.git.repoRoot,
@@ -2642,8 +2668,10 @@ function renderPullRequests() {
               });
               state.prs.statusKind = "success";
               state.prs.statusMsg = `Deleted remote branch ${pr.headRefName}.`;
+              state.prs.deletingBranchPrNumber = null;
               await loadPullRequestDetail(pr.number);
             } catch (error) {
+              state.prs.deletingBranchPrNumber = null;
               state.prs.statusKind = "error";
               state.prs.statusMsg = error instanceof Error ? error.message : String(error);
               renderPullRequests();
