@@ -747,6 +747,59 @@ export function getGitFingerprint(repoPath, dataDir) {
   return { exists: true, repoRoot, fingerprint };
 }
 
+function buildProjectGroupEntry(worktrees) {
+  const valid = (worktrees || []).filter((w) => w && !w.isBare && w.path);
+  if (!valid.length) return null;
+  const mainRoot = valid[0].path;
+  const sorted = [
+    valid[0],
+    ...valid.slice(1).sort((a, b) => String(a.branch || "").localeCompare(String(b.branch || ""))),
+  ];
+  return {
+    projectRoot: mainRoot,
+    projectName: path.basename(mainRoot) || mainRoot,
+    worktrees: sorted.map((w) => ({
+      path: w.path,
+      branch: w.branch || "",
+      isMain: w.path === mainRoot,
+    })),
+  };
+}
+
+function buildRepoGroups(activeRepoRoot, activeWorktrees, recentRepos) {
+  const groups = [];
+  const seenProjects = new Set();
+  const seenWorktrees = new Set();
+
+  function addGroupFromWorktrees(wts) {
+    const group = buildProjectGroupEntry(wts);
+    if (!group || seenProjects.has(group.projectRoot)) return;
+    seenProjects.add(group.projectRoot);
+    for (const wt of group.worktrees) {
+      seenWorktrees.add(wt.path);
+    }
+    groups.push(group);
+  }
+
+  if (activeRepoRoot && activeWorktrees?.length) {
+    addGroupFromWorktrees(activeWorktrees);
+  }
+
+  for (const candidate of recentRepos || []) {
+    if (!candidate || seenWorktrees.has(candidate)) continue;
+    try {
+      const root = resolveRepoRoot(candidate);
+      if (seenWorktrees.has(root)) continue;
+      const wts = listWorktrees(root);
+      addGroupFromWorktrees(wts);
+    } catch {
+      // Skip stale recent repository path.
+    }
+  }
+
+  return groups;
+}
+
 export function loadGitState(repoPath, dataDir) {
   const { repoRoot, fallbackFrom } = resolveRepoRootOrFallback(repoPath, dataDir);
 
@@ -759,6 +812,7 @@ export function loadGitState(repoPath, dataDir) {
       fingerprint: "",
       worktrees: [],
       recentRepos: loadRecentRepos(dataDir),
+      repoGroups: [],
       counts: { staged: 0, unstaged: 0, untracked: 0, additions: 0, deletions: 0 },
       stagedFiles: [],
       unstagedFiles: [],
@@ -892,6 +946,8 @@ export function loadGitState(repoPath, dataDir) {
     records,
   );
 
+  const repoGroups = buildRepoGroups(repoRoot, worktrees, recentRepos);
+
   return {
     repoRoot,
     repoName: path.basename(repoRoot),
@@ -900,6 +956,7 @@ export function loadGitState(repoPath, dataDir) {
     fingerprint,
     worktrees,
     recentRepos,
+    repoGroups,
     counts: {
       staged: stagedFiles.length,
       unstaged: unstagedFiles.length,

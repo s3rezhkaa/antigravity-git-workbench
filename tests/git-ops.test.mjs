@@ -567,7 +567,13 @@ test("deleted worktree falls back to its own parent repo even when another repo 
     const resolvedWtA = resolveRepoRoot(wtA);
 
     loadGitState(resolvedWtA, dataDir);
-    loadGitState(repoB, dataDir);
+    const repoBState = loadGitState(repoB, dataDir);
+    assert.equal(repoBState.repoGroups.length, 2);
+    assert.equal(repoBState.repoGroups[0].projectRoot, repoB);
+    assert.equal(repoBState.repoGroups[1].projectRoot, repoA);
+    assert.equal(repoBState.repoGroups[1].worktrees.length, 2);
+    assert.equal(repoBState.repoGroups[1].worktrees[0].isMain, true);
+    assert.equal(repoBState.repoGroups[1].worktrees[1].branch, "feat/branch-a");
 
     git(["worktree", "remove", "--force", resolvedWtA], repoA);
 
