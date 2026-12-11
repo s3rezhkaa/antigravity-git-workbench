@@ -616,9 +616,28 @@ function computeFingerprintFromParts(repoRoot, branch, worktreeStdout, statusStd
   return hashText(parts.join("\0"));
 }
 
+export function resolveRepoRootOrFallback(repoPath, dataDir) {
+  let repoRoot = null;
+  let fallbackFrom = "";
+  if (repoPath) {
+    try {
+      repoRoot = resolveRepoRoot(repoPath);
+    } catch {
+      fallbackFrom = repoPath;
+      repoRoot = findFallbackRepoRoot(dataDir);
+    }
+  } else {
+    repoRoot = findFallbackRepoRoot(dataDir);
+  }
+  return { repoRoot, fallbackFrom };
+}
+
 export function getGitFingerprint(repoPath, dataDir) {
   let repoRoot = null;
   if (repoPath) {
+    if (!fs.existsSync(path.resolve(repoPath))) {
+      return { exists: false, repoRoot: null, fingerprint: "" };
+    }
     try {
       repoRoot = resolveRepoRoot(repoPath);
     } catch {
@@ -650,18 +669,7 @@ export function getGitFingerprint(repoPath, dataDir) {
 }
 
 export function loadGitState(repoPath, dataDir) {
-  let repoRoot = null;
-  let fallbackFrom = "";
-  if (repoPath) {
-    try {
-      repoRoot = resolveRepoRoot(repoPath);
-    } catch {
-      fallbackFrom = repoPath;
-      repoRoot = findFallbackRepoRoot(dataDir);
-    }
-  } else {
-    repoRoot = findFallbackRepoRoot(dataDir);
-  }
+  const { repoRoot, fallbackFrom } = resolveRepoRootOrFallback(repoPath, dataDir);
 
   if (!repoRoot) {
     return {

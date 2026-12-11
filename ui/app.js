@@ -405,9 +405,18 @@ async function refreshGitState(repoPath) {
   }
 }
 
+function syncFallbackRepoIfNeeded(data) {
+  if (
+    data?.fallbackFrom &&
+    data?.resolvedRepoRoot &&
+    data.resolvedRepoRoot !== state.git.repoRoot
+  ) {
+    refreshGitState(data.resolvedRepoRoot);
+  }
+}
+
 async function silentRefresh() {
   if (
-    state.activeTab !== "changes" ||
     state.busy ||
     state.polling ||
     document.hidden ||
@@ -430,7 +439,15 @@ async function silentRefresh() {
     } catch {
       fp = null;
     }
-    if (fp && fp.exists && fp.fingerprint && fp.fingerprint === state.lastFingerprint) {
+    if (fp && fp.exists) {
+      if (state.activeTab !== "changes") {
+        return;
+      }
+      if (fp.fingerprint && fp.fingerprint === state.lastFingerprint) {
+        return;
+      }
+    }
+    if (!fp && state.activeTab !== "changes") {
       return;
     }
     const res = await app.callServerTool({
@@ -1733,6 +1750,7 @@ async function loadPullRequests(preserveSelection = true) {
       page: 1,
       perPage: 15,
     });
+    syncFallbackRepoIfNeeded(data);
     state.prs.loaded = true;
     state.prs.page = data?.page || 1;
     state.prs.hasMore = Boolean(data?.hasMore);
@@ -1926,9 +1944,10 @@ function createAuthenticatedImage(alt, url) {
         throw new Error("Empty image");
       }
     })
-    .catch(() => {
+    .catch((err) => {
       const fallbackBtn = el("button", "md-link", `Open image on GitHub (${label})`);
       fallbackBtn.type = "button";
+      fallbackBtn.title = err instanceof Error ? err.message : String(err);
       fallbackBtn.addEventListener("click", () => openExternalUrl(url));
       wrap.replaceChildren(fallbackBtn);
     });
@@ -2191,6 +2210,7 @@ async function loadPullRequestDetail(prNumber) {
       repoPath: state.git.repoRoot,
       prNumber,
     });
+    syncFallbackRepoIfNeeded(data);
     if (state.prs.selectedNumber !== prNumber) return;
     state.prs.detail = data?.pr || null;
   } catch (error) {
@@ -2632,6 +2652,7 @@ async function loadWorkflowRuns(preserveSelection = true) {
       page: 1,
       perPage: 20,
     });
+    syncFallbackRepoIfNeeded(data);
     state.actions.loaded = true;
     state.actions.page = data?.page || 1;
     state.actions.hasMore = Boolean(data?.hasMore);
@@ -2979,6 +3000,7 @@ async function loadIssues(preserveSelection = true) {
       page: 1,
       perPage: 15,
     });
+    syncFallbackRepoIfNeeded(data);
     state.issues.loaded = true;
     state.issues.page = data?.page || 1;
     state.issues.hasMore = Boolean(data?.hasMore);
@@ -3691,7 +3713,7 @@ async function start() {
     }
   }, 250);
 
-  setInterval(silentRefresh, 3000);
+  setInterval(silentRefresh, 1000);
   setInterval(pruneImageCache, 5 * 60 * 1000);
   window.addEventListener("focus", silentRefresh);
   document.addEventListener("visibilitychange", () => {

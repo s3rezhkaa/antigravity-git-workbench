@@ -23,6 +23,7 @@ import {
 import {
   deleteRemoteBranch,
   detectGitHubRepo,
+  fetchGitHubImage,
   parseGitHubBlobImageUrl,
   parseGitHubRepoFromRemoteUrl,
 } from "../server/github-ops.mjs";
@@ -475,4 +476,36 @@ test("loadGitState handles 50 unstaged files quickly using batched diff", () => 
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
+});
+
+test("detectGitHubRepo falls back to main repo when active worktree is deleted", () => {
+  const mainRepo = createTempRepo(true);
+  const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), "gw-gh-wt-"));
+  const wtPath = path.join(wtParent, "deleted-branch");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-gh-data-"));
+  try {
+    git(["remote", "add", "origin", "https://github.com/octocat/example-repo.git"], mainRepo);
+    git(["worktree", "add", "-b", "feat/to-delete-gh", wtPath], mainRepo);
+    const resolvedWt = resolveRepoRoot(wtPath);
+    loadGitState(resolvedWt, dataDir);
+
+    git(["worktree", "remove", "--force", resolvedWt], mainRepo);
+
+    const detected = detectGitHubRepo(resolvedWt, dataDir);
+    assert.equal(detected.supported, true);
+    assert.equal(detected.fullName, "octocat/example-repo");
+    assert.equal(detected.repoRoot, mainRepo);
+    assert.equal(detected.fallbackFrom, resolvedWt);
+  } finally {
+    fs.rmSync(mainRepo, { recursive: true, force: true });
+    fs.rmSync(wtParent, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("fetchGitHubImage tolerates a deleted repoPath without failing path resolution", async () => {
+  await assert.rejects(
+    () => fetchGitHubImage("/nonexistent/deleted-worktree", "https://example.com/a.png"),
+    /Unsupported image host/i,
+  );
 });
