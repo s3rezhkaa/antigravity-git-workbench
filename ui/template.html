@@ -1581,6 +1581,9 @@
     outline: none;
     cursor: pointer;
   }
+  .merge-bar .btn {
+    height: 30px;
+  }
   .btn-commit-inline {
     height: 30px;
     padding: 4px 12px;
@@ -1684,14 +1687,27 @@
     .col-code-unified { width: calc(100% - 84px); }
     table.diff-table { font-size: 11.5px; line-height: 18px; }
 
-    .gh-workspace.active { flex-direction: column; }
+    .gh-workspace.active { flex-direction: row; }
     .gh-list-pane {
-      width: 100%;
-      max-height: 220px;
-      border-right: none;
-      border-bottom: 1px solid var(--border);
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(88vw, 340px);
+      max-height: none;
+      z-index: 30;
+      padding-bottom: calc(var(--mobile-bar-h) + 12px);
+      transform: translateX(-100%);
+      transition: transform 0.18s ease-out;
+      box-shadow: 4px 0 18px rgba(0, 0, 0, 0.25);
+      border-right: 1px solid var(--border);
+      border-bottom: none;
     }
+    .gh-list-pane.collapsed-desktop { display: flex; }
+    .gh-list-pane.open { transform: translateX(0); }
     .gh-detail-pane { padding: 10px 10px calc(var(--mobile-bar-h) + 20px) 10px; }
+    .merge-select { height: 34px; }
+    .merge-bar .btn { height: 34px; min-height: 34px; }
   }
 </style>
 </head>
@@ -1783,7 +1799,6 @@
       <div id="file-tree" class="file-tree"></div>
     </aside>
 
-    <div id="drawer-backdrop" class="drawer-backdrop"></div>
     <main id="editor-pane" class="editor-pane wrap-on"></main>
   </div>
 
@@ -1827,10 +1842,11 @@
     <main id="issues-detail" class="gh-detail-pane"></main>
   </div>
 
+  <div id="drawer-backdrop" class="drawer-backdrop"></div>
   <nav class="mobile-bottom-bar">
-    <button id="m-files" class="btn" type="button">Git</button>
+    <button id="m-files" class="btn" type="button">Files</button>
     <button id="m-refresh" class="btn" type="button">Refresh</button>
-    <button id="m-wrap" class="btn active" type="button">Wrap</button>
+    <button id="m-wrap" class="btn changes-only active" type="button">Wrap</button>
   </nav>
 </div>
 

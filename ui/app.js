@@ -699,7 +699,22 @@ function renderHeader() {
   for (const pane of document.querySelectorAll(".gh-list-pane")) {
     pane.classList.toggle("collapsed-desktop", state.sidebarHidden);
   }
-  document.getElementById("m-files").textContent = `Git (${totalCount})`;
+  const mFilesBtn = document.getElementById("m-files");
+  if (state.activeTab === "prs") {
+    mFilesBtn.textContent = state.prs.loaded
+      ? `Pull Requests (${state.prs.items.length})`
+      : "Pull Requests";
+  } else if (state.activeTab === "actions") {
+    mFilesBtn.textContent = state.actions.loaded
+      ? `Actions (${state.actions.runs.length})`
+      : "Actions";
+  } else if (state.activeTab === "issues") {
+    mFilesBtn.textContent = state.issues.loaded
+      ? `Issues (${state.issues.items.length})`
+      : "Issues";
+  } else {
+    mFilesBtn.textContent = `Files (${totalCount})`;
+  }
 
   document.getElementById("tab-changes").classList.toggle("active", state.activeTab === "changes");
   document.getElementById("tab-prs").classList.toggle("active", state.activeTab === "prs");
@@ -1825,14 +1840,34 @@ function render() {
   renderEditor();
 }
 
-function openDrawer() {
-  document.getElementById("sidebar").classList.add("open");
-  document.getElementById("drawer-backdrop").classList.add("open");
+function getActiveDrawerElement() {
+  if (state.activeTab === "prs") {
+    return document.querySelector("#prs-workspace .gh-list-pane");
+  }
+  if (state.activeTab === "actions") {
+    return document.querySelector("#actions-workspace .gh-list-pane");
+  }
+  if (state.activeTab === "issues") {
+    return document.querySelector("#issues-workspace .gh-list-pane");
+  }
+  return document.getElementById("sidebar");
 }
 
 function closeDrawer() {
-  document.getElementById("sidebar").classList.remove("open");
-  document.getElementById("drawer-backdrop").classList.remove("open");
+  document.getElementById("sidebar")?.classList.remove("open");
+  for (const pane of document.querySelectorAll(".gh-list-pane")) {
+    pane.classList.remove("open");
+  }
+  document.getElementById("drawer-backdrop")?.classList.remove("open");
+}
+
+function openDrawer() {
+  closeDrawer();
+  const target = getActiveDrawerElement();
+  if (target) {
+    target.classList.add("open");
+  }
+  document.getElementById("drawer-backdrop")?.classList.add("open");
 }
 
 function openConfirmModal({ title, body, confirmLabel = "Confirm", confirmDanger = true, onConfirm }) {
@@ -2467,7 +2502,10 @@ function renderPullRequests() {
     meta.appendChild(el("span", "", `${pr.headRefName} → ${pr.baseRefName}`));
     if (pr.updatedAt) meta.appendChild(el("span", "", formatRelativeTime(pr.updatedAt)));
     card.appendChild(meta);
-    card.addEventListener("click", () => loadPullRequestDetail(pr.number));
+    card.addEventListener("click", () => {
+      closeDrawer();
+      loadPullRequestDetail(pr.number);
+    });
     listEl.appendChild(card);
   }
 
@@ -3009,7 +3047,10 @@ function renderActions() {
     meta.appendChild(el("span", "", run.workflowName || run.name || ""));
     if (run.headBranch) meta.appendChild(el("span", "", run.headBranch));
     card.appendChild(meta);
-    card.addEventListener("click", () => loadWorkflowRunDetail(run.databaseId));
+    card.addEventListener("click", () => {
+      closeDrawer();
+      loadWorkflowRunDetail(run.databaseId);
+    });
     listEl.appendChild(card);
   }
 
@@ -3395,7 +3436,10 @@ function renderIssues() {
       meta.appendChild(el("span", "", formatRelativeTime(item.updatedAt)));
     }
     card.appendChild(meta);
-    card.addEventListener("click", () => loadIssueDetail(item.number));
+    card.addEventListener("click", () => {
+      closeDrawer();
+      loadIssueDetail(item.number);
+    });
     listEl.appendChild(card);
   }
 
@@ -3722,7 +3766,15 @@ function bindEvents() {
 
   document.getElementById("m-refresh").addEventListener("click", async () => {
     setBanner("", "");
-    await refreshGitState();
+    if (state.activeTab === "prs") {
+      await loadPullRequests(true);
+    } else if (state.activeTab === "actions") {
+      await loadWorkflowRuns(true);
+    } else if (state.activeTab === "issues") {
+      await loadIssues(true);
+    } else {
+      await refreshGitState();
+    }
   });
 
   document.getElementById("commit-message").addEventListener("input", () => {
@@ -3832,9 +3884,9 @@ function bindEvents() {
   });
 
   document.getElementById("btn-sidebar-toggle").addEventListener("click", () => {
-    if (window.innerWidth < 900 && state.activeTab === "changes") {
-      const sidebarEl = document.getElementById("sidebar");
-      if (sidebarEl.classList.contains("open")) {
+    if (window.innerWidth < 900) {
+      const target = getActiveDrawerElement();
+      if (target && target.classList.contains("open")) {
         closeDrawer();
       } else {
         openDrawer();
