@@ -183,6 +183,12 @@
     margin: 0 4px;
     flex-shrink: 0;
   }
+  .qa-custom-buttons {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
   .modal-input {
     width: 100%;
     height: 32px;
@@ -1623,6 +1629,9 @@
     .quick-actions-bar { padding: 6px 10px; gap: 6px; }
     .top-repo-wrap { flex: 1; min-width: 0; max-width: none; }
     .top-repo-select { height: 32px; }
+    .quick-actions-bar.has-custom-actions .top-repo-wrap { flex: 1 0 100%; max-width: 100%; }
+    .quick-actions-bar.has-custom-actions .qa-divider { display: none !important; }
+    .quick-actions-bar.has-custom-actions .btn-qa { min-height: 28px; height: 28px; padding: 2px 8px; font-size: 11.5px; }
     .top-row { padding: 6px 10px; gap: 6px; }
     .top-left { overflow-x: auto; scrollbar-width: none; }
     .top-left::-webkit-scrollbar { display: none; }
@@ -1695,6 +1704,8 @@
         <path d="M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.749.749 0 0 1 1.06 0Z"></path>
       </svg>
     </div>
+    <span id="qa-divider" class="qa-divider" style="display:none;"></span>
+    <span id="qa-custom-buttons" class="qa-custom-buttons"></span>
     <button id="btn-qa-reload" class="btn btn-qa btn-qa-right" type="button" title="Reload Git Workbench panel">↻ Reload</button>
   </div>
   <header class="top-bar">
@@ -1755,6 +1766,7 @@
         <div id="status-banner" class="status-banner"></div>
         <div id="post-commit-actions" class="post-commit-actions" style="display:none;">
           <button id="btn-send-continue" class="btn btn-chat" type="button">Send to chat &amp; continue</button>
+          <span id="post-commit-custom" style="display:contents;"></span>
         </div>
       </div>
 

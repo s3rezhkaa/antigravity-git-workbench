@@ -13,6 +13,7 @@ import {
   getGitFingerprint,
   listWorktrees,
   loadGitState,
+  loadQuickActions,
   loadRecentRepos,
   readFileContextLines,
   readImageDiff,
@@ -590,6 +591,49 @@ test("deleted worktree falls back to its own parent repo even when another repo 
     fs.rmSync(repoA, { recursive: true, force: true });
     fs.rmSync(repoB, { recursive: true, force: true });
     fs.rmSync(wtParent, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("loadQuickActions reads optional quick-actions.json safely and exposes it in loadGitState", () => {
+  const repo = createTempRepo(true);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-qa-data-"));
+  try {
+    assert.deepEqual(loadQuickActions(dataDir), {
+      toolbar: [],
+      postCommit: [],
+      postMerge: [],
+    });
+
+    const qaPath = path.join(dataDir, "quick-actions.json");
+    fs.writeFileSync(qaPath, "{not valid json", "utf8");
+    assert.deepEqual(loadQuickActions(dataDir), {
+      toolbar: [],
+      postCommit: [],
+      postMerge: [],
+    });
+
+    fs.writeFileSync(
+      qaPath,
+      JSON.stringify({
+        toolbar: [
+          { label: "Check", message: "Run checks", title: "Run all checks" },
+          { label: "", message: "ignored" },
+        ],
+        postCommit: [{ label: "Notify", message: "Committed {{shortHash}}" }],
+        postMerge: [{ label: "Cleanup", message: "Clean {{branch}}" }],
+      }),
+      "utf8",
+    );
+
+    const state = loadGitState(repo, dataDir);
+    assert.deepEqual(state.quickActions, {
+      toolbar: [{ label: "Check", message: "Run checks", title: "Run all checks" }],
+      postCommit: [{ label: "Notify", message: "Committed {{shortHash}}", title: "" }],
+      postMerge: [{ label: "Cleanup", message: "Clean {{branch}}", title: "" }],
+    });
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
