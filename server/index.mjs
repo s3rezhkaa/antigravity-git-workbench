@@ -11,6 +11,7 @@ import {
   getGitFingerprint,
   loadGitState,
   readFileContextLines,
+  readImageDiff,
   stageFiles,
   unstageFiles,
 } from "./git-ops.mjs";
@@ -341,6 +342,44 @@ server.registerTool(
       const result = readFileContextLines(repoPath, relPath, section, startLine, endLine);
       return {
         content: [{ type: "text", text: `Read ${result.lines.length} context lines.` }],
+        structuredContent: result,
+      };
+    } catch (error) {
+      return formatErrorResult(error);
+    }
+  },
+);
+
+server.registerTool(
+  "git_read_image_diff",
+  {
+    title: "Read image diff",
+    description: "Read before/after binary image data URLs for an image file change.",
+    inputSchema: {
+      repoPath: z.string(),
+      path: z.string(),
+      oldPath: z.string().optional(),
+      section: z.enum(["staged", "unstaged"]),
+      status: z.string().optional(),
+      untracked: z.boolean().optional(),
+    },
+    _meta: {
+      ui: { visibility: ["app"] },
+    },
+  },
+  async ({ repoPath, path: relPath, oldPath, section, status, untracked }) => {
+    try {
+      const result = readImageDiff(
+        repoPath,
+        relPath,
+        section,
+        oldPath || "",
+        status || "M",
+        Boolean(untracked),
+        DATA_DIR,
+      );
+      return {
+        content: [{ type: "text", text: `Loaded image diff (${result.mime})` }],
         structuredContent: result,
       };
     } catch (error) {

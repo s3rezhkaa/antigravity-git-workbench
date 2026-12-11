@@ -1386,21 +1386,87 @@ function buildSplitTable(file, hunks, lang) {
   return table;
 }
 
+function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function buildImageDiffPane(title, kind, dataUrl, byteLength, filePath) {
+  const pane = el("div", "image-diff-pane");
+  const head = el("div", `image-diff-pane-head ${kind}`);
+  head.appendChild(el("span", "", title));
+  const meta = el("span", "image-diff-meta", formatBytes(byteLength));
+  head.appendChild(meta);
+  pane.appendChild(head);
+
+  const stage = el("div", "image-diff-stage");
+  const img = document.createElement("img");
+  img.src = dataUrl;
+  img.alt = `${title}: ${filePath}`;
+  img.addEventListener("load", () => {
+    if (img.naturalWidth && img.naturalHeight) {
+      meta.textContent = `${img.naturalWidth} × ${img.naturalHeight} · ${formatBytes(byteLength)}`;
+    }
+  });
+  img.addEventListener("click", () => openImageLightbox(dataUrl, `${filePath} (${title})`, ""));
+  stage.appendChild(img);
+  pane.appendChild(stage);
+  return pane;
+}
+
+function renderBinaryBanner(bodyHost, titleText, detailText) {
+  bodyHost.textContent = "";
+  const b = el("div", "banner-state");
+  b.appendChild(el("strong", "", titleText));
+  b.appendChild(document.createTextNode(detailText));
+  bodyHost.appendChild(b);
+}
+
+function renderImageDiffInto(bodyHost, file) {
+  bodyHost.appendChild(el("div", "diff-placeholder", "Loading image preview..."));
+  callAppTool("git_read_image_diff", {
+    repoPath: state.git.repoRoot || "",
+    path: file.path,
+    oldPath: file.oldPath || "",
+    section: file.section,
+    status: file.status || "M",
+    untracked: Boolean(file.untracked),
+  })
+    .then((res) => {
+      if (res?.truncated) {
+        renderBinaryBanner(bodyHost, "Large image", "Preview omitted for large image (>5 MB).");
+        return;
+      }
+      if (!res || (!res.oldDataUrl && !res.newDataUrl)) {
+        renderBinaryBanner(bodyHost, "Binary file", "Preview is omitted for binary files.");
+        return;
+      }
+      const grid = el("div", "image-diff-grid");
+      if (res.oldDataUrl) {
+        grid.appendChild(buildImageDiffPane("Before", "old", res.oldDataUrl, res.oldBytes, file.oldPath || file.path));
+      }
+      if (res.newDataUrl) {
+        grid.appendChild(buildImageDiffPane("After", "new", res.newDataUrl, res.newBytes, file.path));
+      }
+      bodyHost.replaceChildren(grid);
+    })
+    .catch(() => {
+      renderBinaryBanner(bodyHost, "Binary file", "Preview is omitted for binary files.");
+    });
+}
+
 function hydrateCardBody(entry) {
   if (entry.hydrated) return;
   const { file, bodyHost } = entry;
   bodyHost.textContent = "";
 
-  if (file.binary) {
-    const b = el("div", "banner-state");
-    b.appendChild(el("strong", "", "Binary file"));
-    b.appendChild(document.createTextNode("Preview is omitted for binary files."));
-    bodyHost.appendChild(b);
+  if ((file.binary || file.truncated) && file.isImage) {
+    renderImageDiffInto(bodyHost, file);
+  } else if (file.binary) {
+    renderBinaryBanner(bodyHost, "Binary file", "Preview is omitted for binary files.");
   } else if (file.truncated) {
-    const b = el("div", "banner-state");
-    b.appendChild(el("strong", "", "Large diff"));
-    b.appendChild(document.createTextNode("Preview omitted for large file (>256 KB)."));
-    bodyHost.appendChild(b);
+    renderBinaryBanner(bodyHost, "Large diff", "Preview omitted for large file (>256 KB).");
   } else if (!file.hunks || file.hunks.length === 0) {
     const b = el("div", "banner-state");
     b.appendChild(el("strong", "", "Empty or mode-only change"));
@@ -1902,6 +1968,8 @@ function openImageLightbox(src, alt, originalUrl) {
   img.src = src;
   img.alt = alt || "image";
   document.getElementById("lightbox-caption").textContent = alt || "Image preview";
+  const openBtn = document.getElementById("btn-lightbox-gh");
+  if (openBtn) openBtn.style.display = state.lightboxUrl ? "inline-flex" : "none";
   document.getElementById("image-lightbox").classList.add("open");
 }
 

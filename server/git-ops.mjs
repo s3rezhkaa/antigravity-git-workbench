@@ -5,6 +5,41 @@ import path from "node:path";
 
 const MAX_RECENT_REPOS = 15;
 const MAX_PREVIEW_BYTES = 256 * 1024;
+const MAX_IMAGE_DIFF_BYTES = 5 * 1024 * 1024;
+
+const IMAGE_MIME_BY_EXT = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+};
+
+function isImagePath(relPath) {
+  const ext = path.extname(String(relPath || "")).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(IMAGE_MIME_BY_EXT, ext);
+}
+
+function inferImageMime(relPath) {
+  const ext = path.extname(String(relPath || "")).toLowerCase();
+  return IMAGE_MIME_BY_EXT[ext] || "image/png";
+}
+
+function tryExecGitBuffer(args, cwd) {
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      encoding: null,
+      maxBuffer: MAX_IMAGE_DIFF_BYTES + 1024 * 1024,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch {
+    return null;
+  }
+}
 
 function execGit(args, cwd, options = {}) {
   return execFileSync("git", args, {
@@ -285,6 +320,7 @@ function parseSingleFileDiff(diffText, section, filePath, oldPath, statusChar) {
     additions: 0,
     deletions: 0,
     binary: false,
+    isImage: isImagePath(filePath),
     truncated: false,
     untracked: false,
     hunks: [],
@@ -377,6 +413,7 @@ function buildUntrackedFileEntry(repoRoot, relPath) {
     additions: 0,
     deletions: 0,
     binary: false,
+    isImage: isImagePath(relPath),
     truncated: false,
     untracked: true,
     totalNewLines: 0,
@@ -406,7 +443,7 @@ function buildUntrackedFileEntry(repoRoot, relPath) {
   }
 
   const buffer = fs.readFileSync(fullPath);
-  if (buffer.includes(0)) {
+  if (buffer.includes(0) || entry.isImage) {
     entry.binary = true;
     return entry;
   }
@@ -949,4 +986,79 @@ export function commitChanges(repoPath, message) {
   const summary = execGit(["log", "-1", "--pretty=%s"], repoRoot).trim();
   const branch = getCurrentBranch(repoRoot);
   return { hash, shortHash, summary, branch };
+}
+
+export function readImageDiff(
+  repoPath,
+  relPath,
+  section,
+  oldPath = "",
+  status = "M",
+  untracked = false,
+  dataDir = "",
+) {
+  const { repoRoot } = resolveRepoRootOrFallback(repoPath, dataDir);
+  if (!repoRoot) {
+    throw new Error("Repository not found");
+  }
+  assertSafeRelativePath(repoRoot, relPath);
+  if (oldPath) {
+    assertSafeRelativePath(repoRoot, oldPath);
+  }
+
+  const mime = inferImageMime(relPath);
+  let oldBuf = null;
+  let newBuf = null;
+
+  if (section === "staged") {
+    if (status !== "A") {
+      oldBuf = tryExecGitBuffer(["show", `HEAD:${oldPath || relPath}`], repoRoot);
+    }
+    if (status !== "D") {
+      newBuf = tryExecGitBuffer(["show", `:${relPath}`], repoRoot);
+    }
+  } else {
+    if (!untracked && status !== "A") {
+      oldBuf = tryExecGitBuffer(["show", `:${relPath}`], repoRoot);
+      if (!oldBuf) {
+        oldBuf = tryExecGitBuffer(["show", `HEAD:${relPath}`], repoRoot);
+      }
+    }
+    if (status !== "D") {
+      try {
+        const fullPath = assertSafeRelativePath(repoRoot, relPath);
+        const stat = fs.lstatSync(fullPath);
+        if (!stat.isSymbolicLink() && !stat.isDirectory()) {
+          newBuf = fs.readFileSync(fullPath);
+        }
+      } catch {
+        newBuf = null;
+      }
+    }
+  }
+
+  let truncated = false;
+  let oldDataUrl = "";
+  let oldBytes = 0;
+  if (oldBuf) {
+    oldBytes = oldBuf.byteLength;
+    if (oldBytes > MAX_IMAGE_DIFF_BYTES) {
+      truncated = true;
+    } else {
+      oldDataUrl = `data:${mime};base64,${oldBuf.toString("base64")}`;
+    }
+  }
+
+  let newDataUrl = "";
+  let newBytes = 0;
+  if (newBuf) {
+    newBytes = newBuf.byteLength;
+    if (newBytes > MAX_IMAGE_DIFF_BYTES) {
+      truncated = true;
+    } else {
+      newDataUrl = `data:${mime};base64,${newBuf.toString("base64")}`;
+    }
+  }
+
+  return { mime, oldDataUrl, oldBytes, newDataUrl, newBytes, truncated };
 }
