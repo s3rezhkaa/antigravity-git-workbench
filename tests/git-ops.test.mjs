@@ -553,3 +553,37 @@ test("readImageDiff returns before/after data URLs for untracked, modified, stag
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("deleted worktree falls back to its own parent repo even when another repo on main is more recent", () => {
+  const repoA = createTempRepo(true);
+  const repoB = createTempRepo(true);
+  const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), "gw-multi-wt-"));
+  const wtA = path.join(wtParent, "wt-a");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-multi-data-"));
+  try {
+    git(["remote", "add", "origin", "https://github.com/octocat/repo-a.git"], repoA);
+    git(["remote", "add", "origin", "https://github.com/octocat/repo-b.git"], repoB);
+    git(["worktree", "add", "-b", "feat/branch-a", wtA], repoA);
+    const resolvedWtA = resolveRepoRoot(wtA);
+
+    loadGitState(resolvedWtA, dataDir);
+    loadGitState(repoB, dataDir);
+
+    git(["worktree", "remove", "--force", resolvedWtA], repoA);
+
+    const stateAfterDelete = loadGitState(resolvedWtA, dataDir);
+    assert.equal(stateAfterDelete.repoRoot, repoA);
+    assert.equal(stateAfterDelete.branch, "main");
+    assert.equal(stateAfterDelete.fallbackFrom, resolvedWtA);
+
+    const detectedAfterDelete = detectGitHubRepo(resolvedWtA, dataDir);
+    assert.equal(detectedAfterDelete.supported, true);
+    assert.equal(detectedAfterDelete.fullName, "octocat/repo-a");
+    assert.equal(detectedAfterDelete.repoRoot, repoA);
+  } finally {
+    fs.rmSync(repoA, { recursive: true, force: true });
+    fs.rmSync(repoB, { recursive: true, force: true });
+    fs.rmSync(wtParent, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
