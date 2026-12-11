@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { resolveRepoRoot } from "./git-ops.mjs";
+import { resolveRepoRoot, resolveRepoRootOrFallback } from "./git-ops.mjs";
 
 const MAX_LOG_BYTES = 120 * 1024;
 const GH_BIN = fs.existsSync("/opt/homebrew/bin/gh") ? "/opt/homebrew/bin/gh" : "gh";
@@ -51,13 +51,21 @@ export function parseGitHubRepoFromRemoteUrl(url) {
   return null;
 }
 
-export function detectGitHubRepo(repoPath) {
-  const repoRoot = resolveRepoRoot(repoPath);
+export function detectGitHubRepo(repoPath, dataDir = "") {
+  const { repoRoot, fallbackFrom } = resolveRepoRootOrFallback(repoPath, dataDir);
+  if (!repoRoot) {
+    return {
+      supported: false,
+      reason: "No git repository found.",
+      repoRoot: null,
+      fallbackFrom: fallbackFrom || "",
+    };
+  }
   const originRes = tryExecGit(["remote", "get-url", "origin"], repoRoot);
   if (originRes.ok) {
     const parsed = parseGitHubRepoFromRemoteUrl(originRes.stdout);
     if (parsed) {
-      return { supported: true, ...parsed, repoRoot };
+      return { supported: true, ...parsed, repoRoot, fallbackFrom: fallbackFrom || "" };
     }
   }
   const allRemotes = tryExecGit(["remote", "-v"], repoRoot);
@@ -67,7 +75,7 @@ export function detectGitHubRepo(repoPath) {
       if (parts.length >= 2) {
         const parsed = parseGitHubRepoFromRemoteUrl(parts[1]);
         if (parsed) {
-          return { supported: true, ...parsed, repoRoot };
+          return { supported: true, ...parsed, repoRoot, fallbackFrom: fallbackFrom || "" };
         }
       }
     }
@@ -76,23 +84,26 @@ export function detectGitHubRepo(repoPath) {
     supported: false,
     reason: "This repository has no GitHub remote.",
     repoRoot,
+    fallbackFrom: fallbackFrom || "",
   };
 }
 
-function requireGitHubRepo(repoPath) {
-  const detected = detectGitHubRepo(repoPath);
+function requireGitHubRepo(repoPath, dataDir = "") {
+  const detected = detectGitHubRepo(repoPath, dataDir);
   if (!detected.supported) {
     throw new Error(detected.reason || "GitHub remote not found.");
   }
   return detected;
 }
 
-export function listPullRequests(repoPath, page = 1, perPage = 15) {
-  const detected = detectGitHubRepo(repoPath);
+export function listPullRequests(repoPath, page = 1, perPage = 15, dataDir = "") {
+  const detected = detectGitHubRepo(repoPath, dataDir);
   if (!detected.supported) {
     return {
       supported: false,
       reason: detected.reason,
+      resolvedRepoRoot: detected.repoRoot,
+      fallbackFrom: detected.fallbackFrom || "",
       page: 1,
       perPage,
       hasMore: false,
@@ -129,6 +140,8 @@ export function listPullRequests(repoPath, page = 1, perPage = 15) {
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     page: safePage,
     perPage: safePerPage,
     hasMore: items.length === safePerPage,
@@ -211,8 +224,8 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
-export function getPullRequestDetail(repoPath, prNumber) {
-  const detected = requireGitHubRepo(repoPath);
+export function getPullRequestDetail(repoPath, prNumber, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const raw = execGh(
     [
       "api",
@@ -279,6 +292,8 @@ export function getPullRequestDetail(repoPath, prNumber) {
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     pr: {
       number: prNode.number,
       title: prNode.title,
@@ -301,8 +316,8 @@ export function getPullRequestDetail(repoPath, prNumber) {
   };
 }
 
-export function resolveReviewThread(repoPath, threadId, resolve = true) {
-  const detected = requireGitHubRepo(repoPath);
+export function resolveReviewThread(repoPath, threadId, resolve = true, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const mutation = resolve
     ? `mutation($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } } }`
     : `mutation($threadId: ID!) { unresolveReviewThread(input: { threadId: $threadId }) { thread { id isResolved } } }`;
@@ -313,8 +328,8 @@ export function resolveReviewThread(repoPath, threadId, resolve = true) {
   return { ok: true, threadId, isResolved: Boolean(resolve) };
 }
 
-export function replyToReviewThread(repoPath, threadId, body) {
-  const detected = requireGitHubRepo(repoPath);
+export function replyToReviewThread(repoPath, threadId, body, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const trimmed = typeof body === "string" ? body.trim() : "";
   if (!trimmed) {
     throw new Error("Reply text cannot be empty.");
@@ -332,8 +347,8 @@ export function replyToReviewThread(repoPath, threadId, body) {
   return { ok: true, threadId };
 }
 
-export function mergePullRequest(repoPath, prNumber, method = "merge") {
-  const detected = requireGitHubRepo(repoPath);
+export function mergePullRequest(repoPath, prNumber, method = "merge", dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   if (!["merge", "squash", "rebase"].includes(method)) {
     throw new Error(`Unsupported merge method: ${method}`);
   }
@@ -344,8 +359,8 @@ export function mergePullRequest(repoPath, prNumber, method = "merge") {
   return { ok: true, prNumber: Number(prNumber), method };
 }
 
-export function deleteRemoteBranch(repoPath, branchName) {
-  const detected = requireGitHubRepo(repoPath);
+export function deleteRemoteBranch(repoPath, branchName, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const trimmed = typeof branchName === "string" ? branchName.trim() : "";
   if (!trimmed) {
     throw new Error("Branch name is required.");
@@ -361,12 +376,14 @@ export function deleteRemoteBranch(repoPath, branchName) {
   return { ok: true, branchName: trimmed };
 }
 
-export function listWorkflowRuns(repoPath, branch = "", page = 1, perPage = 20) {
-  const detected = detectGitHubRepo(repoPath);
+export function listWorkflowRuns(repoPath, branch = "", page = 1, perPage = 20, dataDir = "") {
+  const detected = detectGitHubRepo(repoPath, dataDir);
   if (!detected.supported) {
     return {
       supported: false,
       reason: detected.reason,
+      resolvedRepoRoot: detected.repoRoot,
+      fallbackFrom: detected.fallbackFrom || "",
       page: 1,
       perPage,
       totalCount: 0,
@@ -407,6 +424,8 @@ export function listWorkflowRuns(repoPath, branch = "", page = 1, perPage = 20) 
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     page: safePage,
     perPage: safePerPage,
     totalCount,
@@ -416,8 +435,8 @@ export function listWorkflowRuns(repoPath, branch = "", page = 1, perPage = 20) 
   };
 }
 
-export function getWorkflowRunDetail(repoPath, runId) {
-  const detected = requireGitHubRepo(repoPath);
+export function getWorkflowRunDetail(repoPath, runId, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const raw = execGh(
     [
       "run",
@@ -434,12 +453,14 @@ export function getWorkflowRunDetail(repoPath, runId) {
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     run,
   };
 }
 
-export function getWorkflowRunFailedLogs(repoPath, runId, jobId = null) {
-  const detected = requireGitHubRepo(repoPath);
+export function getWorkflowRunFailedLogs(repoPath, runId, jobId = null, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const args = [
     "run",
     "view",
@@ -465,8 +486,8 @@ export function getWorkflowRunFailedLogs(repoPath, runId, jobId = null) {
   return { logs: logs || "No failed log output.", truncated };
 }
 
-export function rerunFailedWorkflowJobs(repoPath, runId) {
-  const detected = requireGitHubRepo(repoPath);
+export function rerunFailedWorkflowJobs(repoPath, runId, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   execGh(
     ["run", "rerun", String(Number(runId)), "--repo", detected.fullName, "--failed"],
     detected.repoRoot,
@@ -474,8 +495,8 @@ export function rerunFailedWorkflowJobs(repoPath, runId) {
   return { ok: true, runId: Number(runId) };
 }
 
-export function cancelWorkflowRun(repoPath, runId) {
-  const detected = requireGitHubRepo(repoPath);
+export function cancelWorkflowRun(repoPath, runId, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   execGh(
     ["run", "cancel", String(Number(runId)), "--repo", detected.fullName],
     detected.repoRoot,
@@ -483,12 +504,14 @@ export function cancelWorkflowRun(repoPath, runId) {
   return { ok: true, runId: Number(runId) };
 }
 
-export function listIssues(repoPath, stateFilter = "open", page = 1, perPage = 15) {
-  const detected = detectGitHubRepo(repoPath);
+export function listIssues(repoPath, stateFilter = "open", page = 1, perPage = 15, dataDir = "") {
+  const detected = detectGitHubRepo(repoPath, dataDir);
   if (!detected.supported) {
     return {
       supported: false,
       reason: detected.reason,
+      resolvedRepoRoot: detected.repoRoot,
+      fallbackFrom: detected.fallbackFrom || "",
       page: 1,
       perPage,
       totalCount: 0,
@@ -528,6 +551,8 @@ export function listIssues(repoPath, stateFilter = "open", page = 1, perPage = 1
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     page: safePage,
     perPage: safePerPage,
     totalCount,
@@ -540,8 +565,8 @@ export function listIssues(repoPath, stateFilter = "open", page = 1, perPage = 1
   };
 }
 
-export function getIssueDetail(repoPath, issueNumber) {
-  const detected = requireGitHubRepo(repoPath);
+export function getIssueDetail(repoPath, issueNumber, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const num = Number(issueNumber);
   const rawIssue = execGh(
     ["api", `repos/${detected.owner}/${detected.repo}/issues/${num}`],
@@ -557,6 +582,8 @@ export function getIssueDetail(repoPath, issueNumber) {
   return {
     supported: true,
     fullName: detected.fullName,
+    resolvedRepoRoot: detected.repoRoot,
+    fallbackFrom: detected.fallbackFrom || "",
     issue: {
       number: issueNode.number,
       title: issueNode.title || "",
@@ -581,8 +608,8 @@ export function getIssueDetail(repoPath, issueNumber) {
   };
 }
 
-export function commentOnIssue(repoPath, issueNumber, body) {
-  const detected = requireGitHubRepo(repoPath);
+export function commentOnIssue(repoPath, issueNumber, body, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   const trimmed = typeof body === "string" ? body.trim() : "";
   if (!trimmed) {
     throw new Error("Comment text cannot be empty.");
@@ -602,8 +629,8 @@ export function commentOnIssue(repoPath, issueNumber, body) {
   return { ok: true, issueNumber: num };
 }
 
-export function setIssueState(repoPath, issueNumber, targetState) {
-  const detected = requireGitHubRepo(repoPath);
+export function setIssueState(repoPath, issueNumber, targetState, dataDir = "") {
+  const detected = requireGitHubRepo(repoPath, dataDir);
   if (targetState !== "open" && targetState !== "closed") {
     throw new Error(`Unsupported issue state: ${targetState}`);
   }
@@ -672,7 +699,14 @@ export async function fetchGitHubImage(repoPath, rawUrl) {
     throw new Error("Unsupported image host.");
   }
 
-  const cwd = repoPath ? resolveRepoRoot(repoPath) : process.cwd();
+  let cwd = process.cwd();
+  if (repoPath) {
+    try {
+      cwd = resolveRepoRoot(repoPath);
+    } catch {
+      cwd = process.cwd();
+    }
+  }
   const blobInfo = parseGitHubBlobImageUrl(rawUrl);
 
   if (blobInfo) {

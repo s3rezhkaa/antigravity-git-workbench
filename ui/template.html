@@ -751,7 +751,8 @@
   }
   .file-card.collapsed .diff-scroll,
   .file-card.collapsed .banner-state,
-  .file-card.collapsed .diff-placeholder {
+  .file-card.collapsed .diff-placeholder,
+  .file-card.collapsed .image-diff-grid {
     display: none;
   }
   .diff-placeholder {
@@ -760,6 +761,67 @@
     font-size: 12px;
     background: var(--bg-canvas);
     border-radius: 0 0 6px 6px;
+  }
+  .image-diff-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    padding: 14px;
+    background: var(--bg-canvas);
+    border-radius: 0 0 6px 6px;
+  }
+  .image-diff-pane {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-canvas);
+  }
+  .image-diff-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-muted);
+  }
+  .image-diff-pane-head.old {
+    background: var(--diff-del-bg);
+    color: var(--diff-del-text);
+  }
+  .image-diff-pane-head.new {
+    background: var(--diff-add-bg);
+    color: var(--diff-add-text);
+  }
+  .image-diff-meta {
+    font-weight: 400;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .image-diff-stage {
+    padding: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 140px;
+    background-image:
+      linear-gradient(45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+      linear-gradient(-45deg, rgba(128, 128, 128, 0.08) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%),
+      linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.08) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .image-diff-stage img {
+    max-width: 100%;
+    max-height: 420px;
+    object-fit: contain;
+    border-radius: 4px;
+    cursor: zoom-in;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   }
 
   .file-title {

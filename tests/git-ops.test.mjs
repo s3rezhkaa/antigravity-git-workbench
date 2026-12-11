@@ -15,6 +15,7 @@ import {
   loadGitState,
   loadRecentRepos,
   readFileContextLines,
+  readImageDiff,
   resolveRepoRoot,
   saveRecentRepo,
   stageFiles,
@@ -23,6 +24,7 @@ import {
 import {
   deleteRemoteBranch,
   detectGitHubRepo,
+  fetchGitHubImage,
   parseGitHubBlobImageUrl,
   parseGitHubRepoFromRemoteUrl,
 } from "../server/github-ops.mjs";
@@ -471,6 +473,81 @@ test("loadGitState handles 50 unstaged files quickly using batched diff", () => 
     assert.equal(state.counts.unstaged, 50);
     assert.ok(elapsedMs < 1000, `Expected < 1000ms for 50 files, got ${elapsedMs.toFixed(1)}ms`);
     console.log(`  [bench] git loadGitState 50 unstaged files: ${elapsedMs.toFixed(1)}ms`);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("detectGitHubRepo falls back to main repo when active worktree is deleted", () => {
+  const mainRepo = createTempRepo(true);
+  const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), "gw-gh-wt-"));
+  const wtPath = path.join(wtParent, "deleted-branch");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-gh-data-"));
+  try {
+    git(["remote", "add", "origin", "https://github.com/octocat/example-repo.git"], mainRepo);
+    git(["worktree", "add", "-b", "feat/to-delete-gh", wtPath], mainRepo);
+    const resolvedWt = resolveRepoRoot(wtPath);
+    loadGitState(resolvedWt, dataDir);
+
+    git(["worktree", "remove", "--force", resolvedWt], mainRepo);
+
+    const detected = detectGitHubRepo(resolvedWt, dataDir);
+    assert.equal(detected.supported, true);
+    assert.equal(detected.fullName, "octocat/example-repo");
+    assert.equal(detected.repoRoot, mainRepo);
+    assert.equal(detected.fallbackFrom, resolvedWt);
+  } finally {
+    fs.rmSync(mainRepo, { recursive: true, force: true });
+    fs.rmSync(wtParent, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("fetchGitHubImage tolerates a deleted repoPath without failing path resolution", async () => {
+  await assert.rejects(
+    () => fetchGitHubImage("/nonexistent/deleted-worktree", "https://example.com/a.png"),
+    /Unsupported image host/i,
+  );
+});
+
+test("readImageDiff returns before/after data URLs for untracked, modified, staged, and deleted images", () => {
+  const repo = createTempRepo(true);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-img-data-"));
+  try {
+    const pngV1 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+    const pngV2 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a, 0x1a, 0x0a, 0x02, 0x03]);
+    fs.writeFileSync(path.join(repo, "shot.webp"), pngV1);
+
+    const untrackedState = loadGitState(repo, dataDir);
+    const untrackedFile = untrackedState.unstagedFiles.find((f) => f.path === "shot.webp");
+    assert.equal(untrackedFile.binary, true);
+    assert.equal(untrackedFile.isImage, true);
+
+    const untrackedDiff = readImageDiff(repo, "shot.webp", "unstaged", "", "A", true, dataDir);
+    assert.equal(untrackedDiff.mime, "image/webp");
+    assert.equal(untrackedDiff.oldDataUrl, "");
+    assert.ok(untrackedDiff.newDataUrl.startsWith("data:image/webp;base64,"));
+    assert.equal(untrackedDiff.newBytes, pngV1.byteLength);
+
+    git(["add", "shot.webp"], repo);
+    git(["commit", "-m", "add shot"], repo);
+
+    fs.writeFileSync(path.join(repo, "shot.webp"), pngV2);
+    const unstagedDiff = readImageDiff(repo, "shot.webp", "unstaged", "", "M", false, dataDir);
+    assert.equal(unstagedDiff.oldBytes, pngV1.byteLength);
+    assert.equal(unstagedDiff.newBytes, pngV2.byteLength);
+    assert.notEqual(unstagedDiff.oldDataUrl, unstagedDiff.newDataUrl);
+
+    stageFiles(repo, ["shot.webp"]);
+    const stagedDiff = readImageDiff(repo, "shot.webp", "staged", "", "M", false, dataDir);
+    assert.equal(stagedDiff.oldBytes, pngV1.byteLength);
+    assert.equal(stagedDiff.newBytes, pngV2.byteLength);
+
+    fs.rmSync(path.join(repo, "shot.webp"));
+    const deletedDiff = readImageDiff(repo, "shot.webp", "unstaged", "", "D", false, dataDir);
+    assert.equal(deletedDiff.oldBytes, pngV2.byteLength);
+    assert.equal(deletedDiff.newDataUrl, "");
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });

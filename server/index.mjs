@@ -11,6 +11,7 @@ import {
   getGitFingerprint,
   loadGitState,
   readFileContextLines,
+  readImageDiff,
   stageFiles,
   unstageFiles,
 } from "./git-ops.mjs";
@@ -350,6 +351,44 @@ server.registerTool(
 );
 
 server.registerTool(
+  "git_read_image_diff",
+  {
+    title: "Read image diff",
+    description: "Read before/after binary image data URLs for an image file change.",
+    inputSchema: {
+      repoPath: z.string(),
+      path: z.string(),
+      oldPath: z.string().optional(),
+      section: z.enum(["staged", "unstaged"]),
+      status: z.string().optional(),
+      untracked: z.boolean().optional(),
+    },
+    _meta: {
+      ui: { visibility: ["app"] },
+    },
+  },
+  async ({ repoPath, path: relPath, oldPath, section, status, untracked }) => {
+    try {
+      const result = readImageDiff(
+        repoPath,
+        relPath,
+        section,
+        oldPath || "",
+        status || "M",
+        Boolean(untracked),
+        DATA_DIR,
+      );
+      return {
+        content: [{ type: "text", text: `Loaded image diff (${result.mime})` }],
+        structuredContent: result,
+      };
+    } catch (error) {
+      return formatErrorResult(error);
+    }
+  },
+);
+
+server.registerTool(
   "gh_list_prs",
   {
     title: "List pull requests",
@@ -363,7 +402,7 @@ server.registerTool(
   },
   async ({ repoPath, page, perPage }) => {
     try {
-      const result = listPullRequests(repoPath, page ?? 1, perPage ?? 15);
+      const result = listPullRequests(repoPath, page ?? 1, perPage ?? 15, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded ${result.pullRequests.length} pull requests.` }],
         structuredContent: result,
@@ -387,7 +426,7 @@ server.registerTool(
   },
   async ({ repoPath, prNumber }) => {
     try {
-      const result = getPullRequestDetail(repoPath, prNumber);
+      const result = getPullRequestDetail(repoPath, prNumber, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded PR #${prNumber}.` }],
         structuredContent: result,
@@ -412,7 +451,7 @@ server.registerTool(
   },
   async ({ repoPath, threadId, resolve }) => {
     try {
-      const result = resolveReviewThread(repoPath, threadId, resolve);
+      const result = resolveReviewThread(repoPath, threadId, resolve, DATA_DIR);
       return {
         content: [{ type: "text", text: resolve ? "Thread resolved." : "Thread unresolved." }],
         structuredContent: result,
@@ -437,7 +476,7 @@ server.registerTool(
   },
   async ({ repoPath, threadId, body }) => {
     try {
-      const result = replyToReviewThread(repoPath, threadId, body);
+      const result = replyToReviewThread(repoPath, threadId, body, DATA_DIR);
       return {
         content: [{ type: "text", text: "Reply posted." }],
         structuredContent: result,
@@ -462,7 +501,7 @@ server.registerTool(
   },
   async ({ repoPath, prNumber, method }) => {
     try {
-      const result = mergePullRequest(repoPath, prNumber, method);
+      const result = mergePullRequest(repoPath, prNumber, method, DATA_DIR);
       return {
         content: [{ type: "text", text: `Merged PR #${prNumber} (${method}).` }],
         structuredContent: result,
@@ -486,7 +525,7 @@ server.registerTool(
   },
   async ({ repoPath, branchName }) => {
     try {
-      const result = deleteRemoteBranch(repoPath, branchName);
+      const result = deleteRemoteBranch(repoPath, branchName, DATA_DIR);
       return {
         content: [{ type: "text", text: `Deleted branch ${branchName}.` }],
         structuredContent: result,
@@ -512,7 +551,7 @@ server.registerTool(
   },
   async ({ repoPath, branch, page, perPage }) => {
     try {
-      const result = listWorkflowRuns(repoPath, branch || "", page ?? 1, perPage ?? 20);
+      const result = listWorkflowRuns(repoPath, branch || "", page ?? 1, perPage ?? 20, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded ${result.runs.length} workflow runs.` }],
         structuredContent: result,
@@ -536,7 +575,7 @@ server.registerTool(
   },
   async ({ repoPath, runId }) => {
     try {
-      const result = getWorkflowRunDetail(repoPath, runId);
+      const result = getWorkflowRunDetail(repoPath, runId, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded run #${runId}.` }],
         structuredContent: result,
@@ -561,7 +600,7 @@ server.registerTool(
   },
   async ({ repoPath, runId, jobId }) => {
     try {
-      const result = getWorkflowRunFailedLogs(repoPath, runId, jobId ?? null);
+      const result = getWorkflowRunFailedLogs(repoPath, runId, jobId ?? null, DATA_DIR);
       return {
         content: [{ type: "text", text: "Loaded failed logs." }],
         structuredContent: result,
@@ -585,7 +624,7 @@ server.registerTool(
   },
   async ({ repoPath, runId }) => {
     try {
-      const result = rerunFailedWorkflowJobs(repoPath, runId);
+      const result = rerunFailedWorkflowJobs(repoPath, runId, DATA_DIR);
       return {
         content: [{ type: "text", text: `Re-running failed jobs for #${runId}.` }],
         structuredContent: result,
@@ -609,7 +648,7 @@ server.registerTool(
   },
   async ({ repoPath, runId }) => {
     try {
-      const result = cancelWorkflowRun(repoPath, runId);
+      const result = cancelWorkflowRun(repoPath, runId, DATA_DIR);
       return {
         content: [{ type: "text", text: `Cancelled run #${runId}.` }],
         structuredContent: result,
@@ -635,7 +674,7 @@ server.registerTool(
   },
   async ({ repoPath, stateFilter, page, perPage }) => {
     try {
-      const result = listIssues(repoPath, stateFilter || "open", page ?? 1, perPage ?? 15);
+      const result = listIssues(repoPath, stateFilter || "open", page ?? 1, perPage ?? 15, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded ${result.issues.length} issues.` }],
         structuredContent: result,
@@ -659,7 +698,7 @@ server.registerTool(
   },
   async ({ repoPath, issueNumber }) => {
     try {
-      const result = getIssueDetail(repoPath, issueNumber);
+      const result = getIssueDetail(repoPath, issueNumber, DATA_DIR);
       return {
         content: [{ type: "text", text: `Loaded issue #${issueNumber}.` }],
         structuredContent: result,
@@ -684,7 +723,7 @@ server.registerTool(
   },
   async ({ repoPath, issueNumber, body }) => {
     try {
-      const result = commentOnIssue(repoPath, issueNumber, body);
+      const result = commentOnIssue(repoPath, issueNumber, body, DATA_DIR);
       return {
         content: [{ type: "text", text: `Commented on issue #${issueNumber}.` }],
         structuredContent: result,
@@ -709,7 +748,7 @@ server.registerTool(
   },
   async ({ repoPath, issueNumber, state: targetState }) => {
     try {
-      const result = setIssueState(repoPath, issueNumber, targetState);
+      const result = setIssueState(repoPath, issueNumber, targetState, DATA_DIR);
       return {
         content: [{ type: "text", text: `Issue #${issueNumber} set to ${targetState}.` }],
         structuredContent: result,
