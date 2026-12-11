@@ -1,0 +1,11 @@
+{
+  "name": "git-workbench",
+  "displayName": "Git Workbench",
+  "description": "Interactive GitHub-styled git diff, staging, and commit panel inside Antigravity for active repositories and worktrees.",
+  "version": "1.0.0",
+  "suggestedPrompts": [
+    "Open Git Workbench for the current repository",
+    "Review staged and unstaged changes in Git Workbench",
+    "Open Git Workbench for a specific worktree"
+  ]
+}

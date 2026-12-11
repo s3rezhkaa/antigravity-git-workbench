@@ -1,0 +1,31 @@
+{
+  "name": "antigravity-git-workbench",
+  "version": "1.0.0",
+  "description": "Interactive GitHub-styled git diff, staging, commit, Pull Requests, Actions, and Issues workbench plugin for Antigravity.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/s3rezhkaa/antigravity-git-workbench.git"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "mcp-app",
+    "git",
+    "diff",
+    "github"
+  ],
+  "type": "module",
+  "scripts": {
+    "build:ui": "node scripts/build-ui.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "latest",
+    "@modelcontextprotocol/sdk": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "esbuild": "latest"
+  }
+}
