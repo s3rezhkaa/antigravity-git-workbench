@@ -48,6 +48,7 @@ const state = {
     branch: "",
     worktrees: [],
     recentRepos: [],
+    repoGroups: [],
     counts: { staged: 0, unstaged: 0, untracked: 0, additions: 0, deletions: 0 },
     stagedFiles: [],
     unstagedFiles: [],
@@ -507,43 +508,65 @@ function populateRepoSelect(select) {
   if (!select) return;
   select.textContent = "";
 
-  const worktrees = state.git.worktrees || [];
-  const recent = state.git.recentRepos || [];
-
-  if (worktrees.length > 0) {
-    const wtGroup = document.createElement("optgroup");
-    wtGroup.label = "Worktrees";
-    for (const wt of worktrees) {
-      const opt = document.createElement("option");
-      opt.value = wt.path;
-      const folder = wt.path.split("/").pop() || wt.path;
-      opt.textContent = `${wt.branch} (${folder})`;
-      if (wt.path === state.git.repoRoot) opt.selected = true;
-      wtGroup.appendChild(opt);
+  const groups = state.git.repoGroups || [];
+  if (groups.length > 0) {
+    for (const group of groups) {
+      const optGroup = document.createElement("optgroup");
+      optGroup.label = group.projectName;
+      const branchCounts = new Map();
+      for (const wt of group.worktrees || []) {
+        branchCounts.set(wt.branch, (branchCounts.get(wt.branch) || 0) + 1);
+      }
+      for (const wt of group.worktrees || []) {
+        const opt = document.createElement("option");
+        opt.value = wt.path;
+        const folder = wt.path.split("/").pop() || wt.path;
+        const duplicate = (branchCounts.get(wt.branch) || 0) > 1;
+        opt.textContent = duplicate ? `${wt.branch} (${folder})` : wt.branch;
+        if (wt.path === state.git.repoRoot) opt.selected = true;
+        optGroup.appendChild(opt);
+      }
+      select.appendChild(optGroup);
     }
-    select.appendChild(wtGroup);
-  }
+  } else {
+    const worktrees = state.git.worktrees || [];
+    const recent = state.git.recentRepos || [];
 
-  const wtPaths = new Set(worktrees.map((w) => w.path));
-  const otherRecent = recent.filter((r) => !wtPaths.has(r));
-  if (otherRecent.length > 0) {
-    const recGroup = document.createElement("optgroup");
-    recGroup.label = "Recent repositories";
-    for (const repoPath of otherRecent) {
-      const opt = document.createElement("option");
-      opt.value = repoPath;
-      opt.textContent = `${repoPath.split("/").pop() || repoPath} — ${repoPath}`;
-      if (repoPath === state.git.repoRoot) opt.selected = true;
-      recGroup.appendChild(opt);
+    if (worktrees.length > 0) {
+      const wtGroup = document.createElement("optgroup");
+      wtGroup.label = "Worktrees";
+      for (const wt of worktrees) {
+        const opt = document.createElement("option");
+        opt.value = wt.path;
+        const folder = wt.path.split("/").pop() || wt.path;
+        opt.textContent = `${wt.branch} (${folder})`;
+        if (wt.path === state.git.repoRoot) opt.selected = true;
+        wtGroup.appendChild(opt);
+      }
+      select.appendChild(wtGroup);
     }
-    select.appendChild(recGroup);
-  }
 
-  if (!worktrees.length && !otherRecent.length) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "No repository loaded";
-    select.appendChild(opt);
+    const wtPaths = new Set(worktrees.map((w) => w.path));
+    const otherRecent = recent.filter((r) => !wtPaths.has(r));
+    if (otherRecent.length > 0) {
+      const recGroup = document.createElement("optgroup");
+      recGroup.label = "Recent repositories";
+      for (const repoPath of otherRecent) {
+        const opt = document.createElement("option");
+        opt.value = repoPath;
+        opt.textContent = `${repoPath.split("/").pop() || repoPath} — ${repoPath}`;
+        if (repoPath === state.git.repoRoot) opt.selected = true;
+        recGroup.appendChild(opt);
+      }
+      select.appendChild(recGroup);
+    }
+
+    if (!worktrees.length && !otherRecent.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "No repository loaded";
+      select.appendChild(opt);
+    }
   }
 
   const otherOpt = document.createElement("option");

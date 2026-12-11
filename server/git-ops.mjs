@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const MAX_RECENT_REPOS = 15;
+const MAX_WORKTREE_PARENTS = 50;
 const MAX_PREVIEW_BYTES = 256 * 1024;
 const MAX_IMAGE_DIFF_BYTES = 5 * 1024 * 1024;
 
@@ -170,6 +171,36 @@ export function getCurrentBranch(repoRoot) {
 
 function getRecentReposFilePath(dataDir) {
   return path.join(dataDir, "recent-repos.json");
+}
+
+function getWorktreeParentsFilePath(dataDir) {
+  return path.join(dataDir, "worktree-parents.json");
+}
+
+function loadWorktreeParents(dataDir) {
+  if (!dataDir) return {};
+  const filePath = getWorktreeParentsFilePath(dataDir);
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveWorktreeParent(dataDir, worktreePath, mainRepoPath) {
+  if (!dataDir || !worktreePath || !mainRepoPath || worktreePath === mainRepoPath) return;
+  fs.mkdirSync(dataDir, { recursive: true });
+  const map = loadWorktreeParents(dataDir);
+  delete map[worktreePath];
+  map[worktreePath] = mainRepoPath;
+  const keys = Object.keys(map);
+  while (keys.length > MAX_WORKTREE_PARENTS) {
+    const oldest = keys.shift();
+    delete map[oldest];
+  }
+  fs.writeFileSync(getWorktreeParentsFilePath(dataDir), JSON.stringify(map, null, 2), "utf8");
 }
 
 export function loadRecentRepos(dataDir) {
@@ -502,7 +533,18 @@ function normalizeStatusChar(char) {
   return "M";
 }
 
-function findFallbackRepoRoot(dataDir) {
+function findFallbackRepoRoot(dataDir, failedPath = "") {
+  if (failedPath) {
+    const parents = loadWorktreeParents(dataDir);
+    const parentCandidate = parents[failedPath] || parents[path.resolve(failedPath)];
+    if (parentCandidate) {
+      try {
+        return resolveRepoRoot(parentCandidate);
+      } catch {
+        // Parent repo no longer exists; fall back to recent repos.
+      }
+    }
+  }
   const validRoots = [];
   for (const candidate of loadRecentRepos(dataDir)) {
     try {
@@ -661,7 +703,7 @@ export function resolveRepoRootOrFallback(repoPath, dataDir) {
       repoRoot = resolveRepoRoot(repoPath);
     } catch {
       fallbackFrom = repoPath;
-      repoRoot = findFallbackRepoRoot(dataDir);
+      repoRoot = findFallbackRepoRoot(dataDir, repoPath);
     }
   } else {
     repoRoot = findFallbackRepoRoot(dataDir);
@@ -705,6 +747,59 @@ export function getGitFingerprint(repoPath, dataDir) {
   return { exists: true, repoRoot, fingerprint };
 }
 
+function buildProjectGroupEntry(worktrees) {
+  const valid = (worktrees || []).filter((w) => w && !w.isBare && w.path);
+  if (!valid.length) return null;
+  const mainRoot = valid[0].path;
+  const sorted = [
+    valid[0],
+    ...valid.slice(1).sort((a, b) => String(a.branch || "").localeCompare(String(b.branch || ""))),
+  ];
+  return {
+    projectRoot: mainRoot,
+    projectName: path.basename(mainRoot) || mainRoot,
+    worktrees: sorted.map((w) => ({
+      path: w.path,
+      branch: w.branch || "",
+      isMain: w.path === mainRoot,
+    })),
+  };
+}
+
+function buildRepoGroups(activeRepoRoot, activeWorktrees, recentRepos) {
+  const groups = [];
+  const seenProjects = new Set();
+  const seenWorktrees = new Set();
+
+  function addGroupFromWorktrees(wts) {
+    const group = buildProjectGroupEntry(wts);
+    if (!group || seenProjects.has(group.projectRoot)) return;
+    seenProjects.add(group.projectRoot);
+    for (const wt of group.worktrees) {
+      seenWorktrees.add(wt.path);
+    }
+    groups.push(group);
+  }
+
+  if (activeRepoRoot && activeWorktrees?.length) {
+    addGroupFromWorktrees(activeWorktrees);
+  }
+
+  for (const candidate of recentRepos || []) {
+    if (!candidate || seenWorktrees.has(candidate)) continue;
+    try {
+      const root = resolveRepoRoot(candidate);
+      if (seenWorktrees.has(root)) continue;
+      const wts = listWorktrees(root);
+      addGroupFromWorktrees(wts);
+    } catch {
+      // Skip stale recent repository path.
+    }
+  }
+
+  return groups;
+}
+
 export function loadGitState(repoPath, dataDir) {
   const { repoRoot, fallbackFrom } = resolveRepoRootOrFallback(repoPath, dataDir);
 
@@ -717,6 +812,7 @@ export function loadGitState(repoPath, dataDir) {
       fingerprint: "",
       worktrees: [],
       recentRepos: loadRecentRepos(dataDir),
+      repoGroups: [],
       counts: { staged: 0, unstaged: 0, untracked: 0, additions: 0, deletions: 0 },
       stagedFiles: [],
       unstagedFiles: [],
@@ -726,8 +822,16 @@ export function loadGitState(repoPath, dataDir) {
   const branch = getCurrentBranch(repoRoot);
   const wtRes = tryExecGit(["worktree", "list", "--porcelain"], repoRoot);
   const worktrees = listWorktrees(repoRoot);
-  if (worktrees.length > 0 && !worktrees[0].isBare && worktrees[0].path !== repoRoot) {
-    saveRecentRepo(dataDir, worktrees[0].path);
+  if (worktrees.length > 0 && !worktrees[0].isBare) {
+    const mainWtPath = worktrees[0].path;
+    if (mainWtPath !== repoRoot) {
+      saveRecentRepo(dataDir, mainWtPath);
+    }
+    for (const wt of worktrees) {
+      if (wt.path && wt.path !== mainWtPath) {
+        saveWorktreeParent(dataDir, wt.path, mainWtPath);
+      }
+    }
   }
   saveRecentRepo(dataDir, repoRoot);
   const recentRepos = loadRecentRepos(dataDir);
@@ -842,6 +946,8 @@ export function loadGitState(repoPath, dataDir) {
     records,
   );
 
+  const repoGroups = buildRepoGroups(repoRoot, worktrees, recentRepos);
+
   return {
     repoRoot,
     repoName: path.basename(repoRoot),
@@ -850,6 +956,7 @@ export function loadGitState(repoPath, dataDir) {
     fingerprint,
     worktrees,
     recentRepos,
+    repoGroups,
     counts: {
       staged: stagedFiles.length,
       unstaged: unstagedFiles.length,
