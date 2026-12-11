@@ -619,7 +619,9 @@ function populateRepoSelect(select) {
         opt.value = wt.path;
         const folder = wt.path.split("/").pop() || wt.path;
         const duplicate = (branchCounts.get(wt.branch) || 0) > 1;
-        opt.textContent = duplicate ? `${wt.branch} (${folder})` : wt.branch;
+        opt.textContent = duplicate
+          ? `${group.projectName} | ${wt.branch} (${folder})`
+          : `${group.projectName} | ${wt.branch}`;
         if (wt.path === state.git.repoRoot) opt.selected = true;
         optGroup.appendChild(opt);
       }
@@ -670,6 +672,9 @@ function populateRepoSelect(select) {
   otherOpt.value = "__open_other__";
   otherOpt.textContent = "+ Open another repository...";
   select.appendChild(otherOpt);
+
+  const selectedOpt = select.options[select.selectedIndex];
+  select.title = selectedOpt ? selectedOpt.textContent : "Switch repository or worktree";
 }
 
 function renderRepoSelector() {
