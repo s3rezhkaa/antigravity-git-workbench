@@ -3975,6 +3975,8 @@ app.onhostcontextchanged = (ctx) => {
 };
 
 async function start() {
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+  applyTheme(prefersDark ? "dark" : "light");
   bindEvents();
   render();
 

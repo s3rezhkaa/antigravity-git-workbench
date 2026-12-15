@@ -194,12 +194,12 @@ test("worktree listing, stage/unstage all, discard, and commit validation", () =
 
 test("MCP server exposes UI resource, entrypoints, app-only tools, and open_git_workbench", async () => {
   const repo = createTempRepo(true);
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "gw-data-"));
+  const storageFolder = fs.mkdtempSync(path.join(os.tmpdir(), "gw-data-"));
   fs.writeFileSync(path.join(repo, "README.md"), "changed via mcp\n", "utf8");
 
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [path.join(PLUGIN_ROOT, "server", "index.mjs"), `--data-dir=${dataDir}`],
+    args: [path.join(PLUGIN_ROOT, "server", "index.mjs"), `--data-dir=${storageFolder}`],
   });
   const client = new Client({ name: "gw-test-client", version: "1.0.0" });
 
@@ -207,7 +207,7 @@ test("MCP server exposes UI resource, entrypoints, app-only tools, and open_git_
     await client.connect(transport);
     const { tools } = await client.listTools();
 
-    const openTool = tools.find((t) => t.name === "open_git_workbench");
+    const openTool = tools.find((tool) => tool.name === "open_git_workbench");
     assert.ok(openTool);
     assert.equal(openTool._meta?.ui?.resourceUri, "ui://git-workbench/app.html");
     assert.equal(openTool._meta?.["com.google.antigravity/ui"]?.entrypoints?.length, 2);
@@ -236,28 +236,36 @@ test("MCP server exposes UI resource, entrypoints, app-only tools, and open_git_
       "gh_set_issue_state",
       "gh_fetch_image",
     ]) {
-      const tool = tools.find((t) => t.name === appOnlyName);
-      assert.ok(tool, `Missing tool ${appOnlyName}`);
-      assert.deepEqual(tool._meta?.ui?.visibility, ["app"]);
+      const matchedTool = tools.find((tool) => tool.name === appOnlyName);
+      assert.ok(matchedTool, `Missing tool ${appOnlyName}`);
+      assert.deepEqual(matchedTool._meta?.ui?.visibility, ["app"]);
     }
 
-    const resourceRes = await client.readResource({ uri: "ui://git-workbench/app.html" });
-    assert.equal(resourceRes.contents[0].mimeType, "text/html;profile=mcp-app");
-    assert.ok(resourceRes.contents[0].text.includes("Git Workbench"));
+    const uiResource = await client.readResource({ uri: "ui://git-workbench/app.html" });
+    assert.equal(uiResource.contents[0].mimeType, "text/html;profile=mcp-app");
+    const uiHtml = uiResource.contents[0].text;
+    assert.ok(uiHtml.includes("Git Workbench"));
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*color-scheme:\s*dark;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--bg-canvas:\s*#262427;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--bg-subtle:\s*#2e2c30;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--bg-hover:\s*#363338;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--border:\s*#434046;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--text-muted:\s*#a6a3a9;/);
+    assert.match(uiHtml, /html\[data-theme="dark"\]\s*\{[^}]*--accent-text:\s*#6cb6ff;/);
 
-    const callRes = await client.callTool({
+    const openToolOutput = await client.callTool({
       name: "open_git_workbench",
       arguments: { repoPath: repo, commitMessage: "feat: test message" },
     });
-    assert.equal(callRes.isError, undefined);
-    assert.equal(callRes.structuredContent.repoRoot, repo);
-    assert.equal(callRes.structuredContent.commitMessage, "feat: test message");
-    assert.equal(callRes.structuredContent.counts.unstaged, 1);
-    assert.equal("stagedFiles" in callRes.structuredContent, false);
+    assert.equal(openToolOutput.isError, undefined);
+    assert.equal(openToolOutput.structuredContent.repoRoot, repo);
+    assert.equal(openToolOutput.structuredContent.commitMessage, "feat: test message");
+    assert.equal(openToolOutput.structuredContent.counts.unstaged, 1);
+    assert.equal("stagedFiles" in openToolOutput.structuredContent, false);
   } finally {
     await client.close();
     fs.rmSync(repo, { recursive: true, force: true });
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(storageFolder, { recursive: true, force: true });
   }
 });
 
