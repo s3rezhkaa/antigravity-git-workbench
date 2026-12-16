@@ -2542,29 +2542,6 @@ function renderPullRequests() {
   const pr = state.prs.detail;
   if (!pr) return;
 
-  // Header card
-  const headCard = el("div", "gh-card");
-  const headBar = el("div", "gh-card-header");
-  const titleWrap = el("div", "");
-  titleWrap.appendChild(el("strong", "", `#${pr.number} ${pr.title}`));
-  const subMeta = el("div", "gh-item-meta");
-  subMeta.appendChild(el("span", "", `${pr.author} wants to merge ${pr.headRefName} into ${pr.baseRefName}`));
-  titleWrap.appendChild(subMeta);
-  headBar.appendChild(titleWrap);
-
-  const openGhBtn = el("button", "btn", "Open on GitHub");
-  openGhBtn.type = "button";
-  openGhBtn.addEventListener("click", () => openExternalUrl(pr.url));
-  headBar.appendChild(openGhBtn);
-  headCard.appendChild(headBar);
-
-  if (pr.body && pr.body.trim()) {
-    const bodyBox = el("div", "gh-card-body");
-    bodyBox.appendChild(renderMarkdown(pr.body.trim()));
-    headCard.appendChild(bodyBox);
-  }
-  detailEl.appendChild(headCard);
-
   // Merge / Delete branch card
   const actionCard = el("div", "gh-card");
   const actionHeader = el("div", "gh-card-header");
@@ -2708,6 +2685,29 @@ function renderPullRequests() {
   actionBody.appendChild(mergeBar);
   actionCard.appendChild(actionBody);
   detailEl.appendChild(actionCard);
+
+  // Header card
+  const headCard = el("div", "gh-card");
+  const headBar = el("div", "gh-card-header");
+  const titleWrap = el("div", "");
+  titleWrap.appendChild(el("strong", "", `#${pr.number} ${pr.title}`));
+  const subMeta = el("div", "gh-item-meta");
+  subMeta.appendChild(el("span", "", `${pr.author} wants to merge ${pr.headRefName} into ${pr.baseRefName}`));
+  titleWrap.appendChild(subMeta);
+  headBar.appendChild(titleWrap);
+
+  const openGhBtn = el("button", "btn", "Open on GitHub");
+  openGhBtn.type = "button";
+  openGhBtn.addEventListener("click", () => openExternalUrl(pr.url));
+  headBar.appendChild(openGhBtn);
+  headCard.appendChild(headBar);
+
+  if (pr.body && pr.body.trim()) {
+    const bodyBox = el("div", "gh-card-body");
+    bodyBox.appendChild(renderMarkdown(pr.body.trim()));
+    headCard.appendChild(bodyBox);
+  }
+  detailEl.appendChild(headCard);
 
   // Checks card
   const checksCard = el("div", "gh-card");
